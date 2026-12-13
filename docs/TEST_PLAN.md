@@ -7,15 +7,17 @@
 - `npm run test` — runs Vitest once; `npm run test:watch` runs its watch mode.
 - Playwright is intentionally not installed until the browser UI is ready for end-to-end testing.
 
-The current smoke test only proves that Vitest executes. It is not evidence that gameplay behavior exists or works.
+The current Vitest suite exercises the PRNG and challenge schedule, as well as a smoke test. It is evidence for those core generator behaviors only; scoring, replay, persistence, and playable gameplay are not implemented yet.
 
-## Core unit tests (before gameplay acceptance)
+## Core unit tests (generator implemented; gameplay acceptance pending)
 
-- Seeded PRNG and attack schedule fixtures; identical challenge inputs yield identical schedules.
-- Exact cadence and phase boundaries, final-phase feint count (25%, nearest whole attack), distinct preview/committed lanes, and locked commitment.
-- At least 1,000 reproducible seeds checking determinism, cadence, fairness, response-window completeness, and absence of overlapping actionable windows.
+- Seeded PRNG output vectors, independent named streams, and identical-input schedule determinism.
+- Exact cadence and phase boundaries, final-phase feint count (`Math.round(count * 0.25)`), distinct preview/committed lanes, and locked commitment.
+- At least 1,000 reproducible seeds checking determinism, cadence, lane-run fairness, response-window completeness, and absence of overlapping actionable windows; assertion context includes the failing seed.
+- Golden production generator fixture: 52 attacks, 10 final-phase attacks, 3 feints (ID 42 at 50850 ms, ID 46 at 54450 ms, ID 47 at 55350 ms); first and last impacts are 1800 and 58950 ms, and the latest response close is 59130 ms. Pin the complete schedule with SHA-256 `8d916201540944de6adf18658b37aafac9c1507986f21ed6c25c797e8754b586`, computed from UTF-8 `JSON.stringify` output of ordered tuples `[id, telegraphAtMs, commitmentAtMs, impactAtMs, previewLane, committedLane]` so canonical field order is explicit.
+- Keep the version-1 PRNG and schedule output stable; generator changes that alter seeded schedules require explicit engine-version compatibility review because replays reconstruct their attack schedule from the challenge configuration.
 - Score categories at each threshold and adjacent values; correct/incorrect lanes; first-attempt-only resolution; no-input misses; streak and multiplier boundaries; deterministic integer rounding; accuracy denominator.
-- Full-duration run and final-window handling, including delayed frame advancement.
+- Full-duration run and final-window handling, including delayed frame advancement. For the current schedule, verify the last attack response closes by `60000` ms; production closes at `59130` ms.
 
 ## Replay and seat tests
 

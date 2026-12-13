@@ -7,4 +7,5 @@
 - For meaningful behavior, write a focused failing test first, implement the smallest fix, then refactor with tests green. Verify actual output; never claim checks that were not run.
 - Before edits, inspect Git status and preserve existing changes. Do not reset, clean, overwrite, merge, or push without explicit approval.
 - Record consequential product/architecture decisions in `docs/DECISIONS.md`; distinguish locked requirements, working assumptions, and unresolved questions. Ask Joshua about unresolved product choices instead of inventing behavior.
+- Preserve the version-1 challenge schedule contract and production golden fingerprint in `docs/PRODUCT_SPEC.md` and `docs/DECISIONS.md`; generator changes that alter seeded output require explicit engine-version compatibility review because replay reconstruction uses the schedule. The seeded PRNG is for deterministic simulation, not security.
 - Keep `AI_SHOWCASE.md` factual: actual prompts or work, changed files, executed checks, human review, and measurable outcomes only.
