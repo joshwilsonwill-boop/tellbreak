@@ -16,23 +16,23 @@ This log separates locked product requirements from operational assumptions and 
 - **Observed production schedule:** 52 attacks; 10 attacks in the feint phase; `Math.round(10 * 0.25) = 3` feints. Feints: ID 42 at `50850` ms, ID 46 at `54450` ms, ID 47 at `55350` ms. First attack telegraph/commitment/impact: `900/1380/1800` ms. Last: `58050/58530/58950` ms, response close `59130` ms.
 - **Consequence:** Schedule output is engine-versioned and must not be changed without explicit compatibility review; replay reconstruction depends on regenerating the exact same schedule. A golden test pins the complete version-1 production schedule using SHA-256 `8d916201540944de6adf18658b37aafac9c1507986f21ed6c25c797e8754b586`, computed from UTF-8 JSON serialization of attack-ordered tuples `[id, telegraphAtMs, commitmentAtMs, impactAtMs, previewLane, committedLane]`. The 32-bit seed space and FNV-derived streams can collide and do not provide cryptographic unpredictability. The next cadence impact after production attack 51 would be `59850` ms, with a response close at `60030` ms, so it is omitted; the actual last response closes at `59130` ms.
 
-## D-003 — Clock and elapsed time
+## D-003 — Clock and event-time ordering
 
-- **Status:** Locked clock source; event precision details pending.
-- **Decision:** Run for exactly 60,000 ms after a three-second countdown. Use `performance.now()` for gameplay and relative elapsed event timestamps; use `Date.now()` for wall-clock reign metadata only.
-- **Consequence:** Animation frames cannot determine score or duration. Exact quantization of fractional-millisecond inputs, equal-timestamp ordering, and background/sleep behavior remain to be defined before engine implementation.
+- **Status:** Clock source and Core 02 event-time behavior locked; browser interruption policy remains unresolved.
+- **Decision:** Run for exactly 60,000 ms after a three-second countdown. Use `performance.now()` for gameplay and relative elapsed event timestamps; use `Date.now()` for wall-clock reign metadata only. Core timestamps are safe integer milliseconds. The engine is monotonic: it rejects an `advanceTo` or input timestamp earlier than its current elapsed time. It processes an attack's no-input expiry at `responseClose + 1 ms`, so an input at the inclusive `+180 ms` deadline is still eligible. At a shared timestamp, due expiration events are processed before input attribution; repeated input calls preserve call order, and only the first accepted attempt resolves that attack. The 30-second checkpoint includes accepted inputs at or before `30000` ms: expirations at that timestamp are processed first, then the checkpoint is captured before later events; an accepted input at exactly `30000` updates the provisional checkpoint before time advances beyond it. At finalization, any remaining attack resolves as a miss at the run duration.
+- **Consequence:** Animation frames cannot determine score or duration. Fractional timestamps are rejected by the core; converting browser timestamps to integer milliseconds belongs at the input/clock adapter. Background/sleep handling remains unresolved.
 
 ## D-004 — Scoring contract
 
-- **Status:** Locked thresholds and values; calculation order pending.
-- **Decision:** Signed error is `inputAtMs - impactAtMs`. PERFECT: absolute error ≤85 ms, 120 base points. CLEAN: >85 and ≤180 ms, 70. GUARD: correct lane, 181–420 ms early, 25. MISS: wrong lane, no response, >180 ms late, or >420 ms early, zero. Multipliers: streaks 1–2 x1, 3–5 x1.5, 6–9 x2, 10+ x3. PERFECT/CLEAN increase streak; GUARD/MISS reset. Accuracy is `(perfects + cleans + guards) / totalScheduledAttacks * 100`.
-- **Consequence:** Deterministic integer rounding is required, but whether a successful counter uses the pre- or post-increment streak, how GUARD interacts with the multiplier, and the exact rounding operation need confirmation. Do not silently choose them.
+- **Status:** Locked thresholds, values, and calculation order; implemented in Core 02.
+- **Decision:** Signed error is `inputAtMs - impactAtMs`. PERFECT: absolute error ≤85 ms, 120 base points. CLEAN: >85 and ≤180 ms, 70. GUARD: correct lane, 181–420 ms early, 25. MISS: wrong lane, no response, >180 ms late, or >420 ms early, zero. PERFECT/CLEAN increment the streak before selecting its multiplier: streaks 1–2 x1, 3–5 x1.5, 6–9 x2, 10+ x3. Apply multipliers only to PERFECT/CLEAN using `Math.round(basePoints * numerator / denominator)`; GUARD is fixed at 25. GUARD/MISS reset streak. Accuracy is `(perfects + cleans + guards) / totalScheduledAttacks * 100`.
+- **Consequence:** The core reports accuracy as a percentage using the full schedule as denominator; an empty schedule reports zero. The first accepted attempt, including a wrong-lane attempt, consumes its attack.
 
 ## D-005 — Input attribution and response closure
 
-- **Status:** Partly locked; assignment rule pending.
-- **Decision:** The first actionable input after commitment resolves an attack. A wrong-lane attempt is a MISS and closes it; later presses cannot score against that attack. No-input attacks become MISS when their response window closes. Record first input attempts, including wrong lanes.
-- **Consequence:** The precise assignment rule when no attack, or more than one candidate attack, is eligible is not specified. A prior technical recommendation was to accept input only for the sole unresolved committed attack; it is not approved. Pre-commitment and post-closure input handling also needs an explicit rule.
+- **Status:** Locked by the product contract and Core 02 implementation.
+- **Decision:** The schedule guarantees at most one actionable attack. Associate input only with the sole unresolved attack whose response window contains its timestamp, including both `-420 ms` and `+180 ms` boundaries. Ignore inputs outside a response window. The first accepted input resolves the attack; a wrong lane is a MISS and closes it. Record every accepted first attempt, including wrong lanes, but do not record ignored inputs. An unanswered attack becomes a MISS at the first integer timestamp after its inclusive close.
+- **Consequence:** An input timestamp earlier than the engine's current elapsed time is rejected rather than retroactively replayed. A delayed advance processes all expired attacks chronologically; input call order at an identical timestamp determines which attempt is first.
 
 ## D-006 — Replay and ghost
 
