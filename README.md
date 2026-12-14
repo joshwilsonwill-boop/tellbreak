@@ -1,6 +1,8 @@
-# React + TypeScript + Vite
+# Tellbreak: Seat Duel
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Read the tell. Beat the champion.
+
+Tellbreak: Seat Duel is in development as a 60-second arcade challenge for esports event booths. Players read attacks across three lanes, counter late feints, and aim to take the champion's seat. A planned champion replay is meant to give each visitor a shared target to beat, watch, and challenge again.
 
 Currently, two official plugins are available:
 
