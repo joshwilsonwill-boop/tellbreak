@@ -66,6 +66,9 @@ export function scoreCounter(
 
   const grade = gradeCounter(timingErrorMs, lane === attack.committedLane)
   const streakAfter = grade === 'PERFECT' || grade === 'CLEAN' ? previousStreak + 1 : 0
+  if (!Number.isSafeInteger(streakAfter)) {
+    throw new RangeError('Resulting streak must be a safe integer')
+  }
   const basePoints = basePointsFor(grade)
   const multiplier = multiplierFor(streakAfter)
   const points =

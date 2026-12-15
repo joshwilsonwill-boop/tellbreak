@@ -96,6 +96,10 @@ describe('counter scoring', () => {
     expect(() => scoreCounter(attack, 'LEFT', 0, -1)).toThrow(RangeError)
   })
 
+  it('rejects a successful counter that would overflow the safe streak range', () => {
+    expect(() => scoreCounter(attack, 'LEFT', 0, Number.MAX_SAFE_INTEGER)).toThrow(RangeError)
+  })
+
   it('accepts a lane value with the shared lane type', () => {
     const lane: Lane = 'LEFT'
     expect(scoreCounter(attack, lane, 0, 0).grade).toBe('PERFECT')

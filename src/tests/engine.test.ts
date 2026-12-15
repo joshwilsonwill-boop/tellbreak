@@ -72,7 +72,7 @@ describe('event-time game engine', () => {
     const engine = createEngine()
 
     expectAccepted(engine, first.committedLane, first.impactAtMs)
-    expect(engine.submitInput('RIGHT', first.impactAtMs + 1).status).toBe('IGNORED')
+    expect(engine.submitInput('RIGHT', first.impactAtMs).status).toBe('IGNORED')
     expect(engine.getSnapshot().acceptedAttempts).toHaveLength(1)
     expect(engine.getSnapshot().resolvedAttacks).toHaveLength(1)
   })
@@ -177,6 +177,67 @@ describe('event-time game engine', () => {
     expect(inputFirst.getSnapshot()).toEqual(advanceFirst.getSnapshot())
   })
 
+  it('accepts the exact response-opening timestamp at -420 ms', () => {
+    const first = attackAt(1800)
+    const engine = createEngine([first])
+
+    expectAccepted(engine, first.committedLane, first.commitmentAtMs)
+
+    expect(engine.getSnapshot()).toMatchObject({ score: 25, guards: 1, misses: 0 })
+  })
+
+  it('does not expire an unanswered attack whose inclusive deadline is exactly the checkpoint', () => {
+    const engine = createEngine([attackAt(29820)])
+
+    engine.advanceTo(30000)
+
+    expect(engine.getSnapshot()).toMatchObject({
+      misses: 0,
+      resolvedAttacks: [],
+      checkpoint: { elapsedMs: 30000, score: 0, streak: 0 },
+    })
+
+    engine.advanceTo(30001)
+
+    expect(engine.getSnapshot()).toMatchObject({
+      misses: 1,
+      resolvedAttacks: [{ grade: 'MISS', resolvedAtMs: 30001 }],
+      checkpoint: { elapsedMs: 30000, score: 0, streak: 0 },
+    })
+  })
+
+  it('includes a +180 ms checkpoint input in the checkpoint in either call order', () => {
+    const schedule = [attackAt(29820)]
+    const advanceFirst = createEngine(schedule)
+    const inputFirst = createEngine(schedule)
+
+    advanceFirst.advanceTo(30000)
+    expectAccepted(advanceFirst, 'LEFT', 30000)
+    expectAccepted(inputFirst, 'LEFT', 30000)
+    inputFirst.advanceTo(30000)
+
+    expect(inputFirst.getSnapshot()).toEqual(advanceFirst.getSnapshot())
+    expect(advanceFirst.getSnapshot().checkpoint).toEqual({ elapsedMs: 30000, score: 70, streak: 1 })
+  })
+
+  it('expires the prior attack before attributing an adjacent-window handoff input', () => {
+    const first = attackAt(1800, 0)
+    const next = attackAt(2401, 1)
+    const engine = createEngine([first, next])
+
+    expectAccepted(engine, 'LEFT', 1981)
+
+    expect(engine.getSnapshot()).toMatchObject({
+      cleans: 0,
+      guards: 1,
+      misses: 1,
+      resolvedAttacks: [
+        { attackId: 0, grade: 'MISS', resolvedAtMs: 1981 },
+        { attackId: 1, grade: 'GUARD', resolvedAtMs: 1981 },
+      ],
+    })
+  })
+
   it('rejects backward and post-duration timestamps', () => {
     const engine = createEngine()
     engine.advanceTo(100)
@@ -231,8 +292,33 @@ describe('event-time game engine', () => {
     expect(engine.getSnapshot()).toMatchObject({ elapsedMs: 60000, status: 'FINISHED' })
     expect(Object.isFrozen(summary)).toBe(true)
     expect(Object.isFrozen(summary.resolvedAttacks)).toBe(true)
+    const firstResolution = summary.resolvedAttacks[0]
+    expect(firstResolution).toBeDefined()
+    if (firstResolution !== undefined) {
+      expect(Object.isFrozen(firstResolution)).toBe(true)
+      expect(Reflect.set(firstResolution, 'grade', 'PERFECT')).toBe(false)
+    }
     expect(() => engine.finishRun()).toThrow(Error)
     expect(() => engine.submitInput('LEFT', 60000)).toThrow(Error)
+  })
+
+  it('reports zero accuracy for an empty schedule', () => {
+    const summary = createEngine([]).finishRun()
+
+    expect(summary).toMatchObject({ totalScheduledAttacks: 0, accuracy: 0, resolvedAttacks: [] })
+  })
+
+  it('keeps accepted attempts in a finished summary runtime-immutable', () => {
+    const engine = createEngine([attackAt(1800)])
+    expectAccepted(engine, 'LEFT', 1800)
+    const summary = engine.finishRun()
+    const attempt = summary.acceptedAttempts[0]
+
+    expect(attempt).toBeDefined()
+    if (attempt === undefined) return
+    expect(Object.isFrozen(attempt)).toBe(true)
+    expect(Reflect.set(attempt, 'lane', 'RIGHT')).toBe(false)
+    expect(engine.getSnapshot().acceptedAttempts[0]?.lane).toBe('LEFT')
   })
 
   it('produces the same summary for frequent, irregular, delayed, and event-only updates', () => {
@@ -279,19 +365,35 @@ describe('event-time game engine', () => {
     expect(run('event-only')).toEqual(reference)
   })
 
-  it('returns an immutable snapshot without exposing a mutable schedule copy', () => {
+  it('returns immutable snapshots with defensively isolated result objects', () => {
     const engine = createEngine()
+    const first = generateSchedule(PRODUCTION_CHALLENGE)[0]
+    expect(first).toBeDefined()
+    if (first === undefined) return
+    expectAccepted(engine, first.committedLane, first.impactAtMs)
     const snapshot = engine.getSnapshot()
 
     expect(Object.isFrozen(snapshot)).toBe(true)
     expect(Object.isFrozen(snapshot.resolvedAttacks)).toBe(true)
-    expect(snapshot.currentActionableAttack).toBeUndefined()
-    expect(snapshot.elapsedMs).toBe(0)
+    const resolution = snapshot.resolvedAttacks[0]
+    const attempt = snapshot.acceptedAttempts[0]
+    expect(resolution).toBeDefined()
+    expect(attempt).toBeDefined()
+    if (resolution === undefined || attempt === undefined) return
+    expect(Object.isFrozen(resolution)).toBe(true)
+    expect(Object.isFrozen(attempt)).toBe(true)
+    expect(Reflect.set(resolution, 'grade', 'MISS')).toBe(false)
+    expect(Reflect.set(attempt, 'lane', 'RIGHT')).toBe(false)
+    expect(engine.getSnapshot().resolvedAttacks[0]?.grade).toBe('PERFECT')
+    expect(engine.getSnapshot().acceptedAttempts[0]?.lane).toBe(first.committedLane)
   })
 
   it('rejects non-integer event times', () => {
     const engine = createEngine()
     expect(() => engine.advanceTo(1.5)).toThrow(RangeError)
     expect(() => engine.submitInput('LEFT', 1.5)).toThrow(RangeError)
+    expect(() => engine.advanceTo(Number.NaN)).toThrow(RangeError)
+    expect(() => engine.submitInput('LEFT', Number.POSITIVE_INFINITY)).toThrow(RangeError)
+    expect(() => engine.advanceTo(-1)).toThrow(RangeError)
   })
 })
