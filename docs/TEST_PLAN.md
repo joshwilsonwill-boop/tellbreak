@@ -5,9 +5,9 @@
 - `npm run lint` — ESLint checks the repository.
 - `npm run build` — `tsc -b` type-checks the referenced TypeScript projects before the Vite production build.
 - `npm run test` — runs Vitest once; `npm run test:watch` runs its watch mode.
-- Playwright is intentionally not installed until the browser UI is ready for end-to-end testing.
+- `npm run test:e2e` runs Playwright browser tests. Install a browser with `npx playwright install chromium` in a fresh environment; this workspace uses an ignored, locally installed headless Chromium shell.
 
-The current Vitest suite exercises the PRNG, challenge schedule, deterministic scoring, event-time processing, and a smoke test. Scoring and the pure run engine are implemented; replay, persistence, and playable gameplay are not implemented yet.
+The Vitest suite exercises the PRNG, challenge schedule, deterministic scoring, event-time processing, replay recording/reconstruction, champion transitions, injected storage, gameplay-controller orchestration, event-time normalization, and a smoke test. Browser storage and the first playable attract/game/results flow are integrated.
 
 ## Core unit tests (generator, scoring, and event-time engine implemented)
 
@@ -23,19 +23,27 @@ The current Vitest suite exercises the PRNG, challenge schedule, deterministic s
 - Full-duration finalization resolves all attacks, accepts a timestamp at `60000` only if a response window includes it before finalization, rejects later inputs, freezes the summary, and rejects duplicate finalization.
 - Compare the same timestamped inputs after frequent `16` ms updates, irregular `37` ms updates, delayed updates, and event-only advancement; final summaries must match.
 
-## Replay and seat tests
+## Replay and seat tests (core foundation implemented)
 
-- Live-versus-reconstructed results with perfect, clean, guard, miss, wrong-lane, and unanswered attacks.
+- Replay recorder stores accepted inputs only, including wrong-lane first attempts; ignored early/repeated inputs are not serialized, and event objects contain no attack IDs.
+- Reconstruction uses caller-expected challenge config, the generated schedule, and the same engine; compare the complete final summary, counters, checkpoint, and unanswered misses against the recorded run.
+- Reconstruct the same replay repeatedly and verify determinism; round-trip reproducible input patterns across multiple challenge seeds; cover an empty event list, exact integer timestamp preservation, response deadlines, same-time repeated inputs, and original event-array ordering.
+- Validate runtime-untrusted data: malformed structures and extra fields, invalid/non-finite/fractional/out-of-range times, invalid lanes, stale or ignored events, unsupported schema/engine versions, challenge identity/configuration mismatches, and schedule fingerprint mismatches.
+- Pin the schedule fingerprint format as `tellbreak-schedule-v1:` plus JSON serialization of explicit attack tuples `[id, telegraphAtMs, commitmentAtMs, impactAtMs, previewLane, committedLane]`; ensure validation returns a defensive immutable copy and rejects cached scores or supplied attack IDs.
+- Keep schema version and engine version distinct; future versions require explicit compatibility dispatch or migration, not reinterpretation. Replay consistency validation is not tamper-proof authentication.
 - Ghost events and lane pulses appear only at their timestamps; ghost and player scores progress independently.
 - Reject malformed, tampered, unsupported-version, or incompatible replay data and never trust cached scores.
-- Seat open, higher-score takeover, tie defense, lower-score defense, invalid replay, abandonment, and duplicate completion; transitions must be idempotent for a run identity.
+- Seat open, higher-score takeover, tie defense, lower-score defense, invalid challenger rejection, and invalid incumbent replay quarantine. A valid challenger with a quarantined incumbent must enter the leaderboard as `RUN COMPLETE` without changing champion ownership/progression; malformed or incompatible envelopes must remain untouched.
+- Duplicate submissions with the original start revision, stale revision rejection, retained duplicate IDs, deterministic ranking ties, and runtime immutability; document that evicted IDs cannot be retained indefinitely and the controller must generate unique run IDs and submit only finalized runs.
+- Ranking retains at most ten score summaries in score/earlier completion/run-ID order. Validate counters, accuracy, ordering, champion consistency, runtime immutability, and replay-authoritative score comparison. Historic summaries do not retain replays.
 - Achievements, top-ten ordering, three-character initials, `GUE` fallback, and retention of only one champion replay.
 
 ## Persistence and browser tests
 
-- Validate malformed JSON, unknown schema/version, invalid champion replay, quota/unavailable storage, reload during pending initials, stale completion, and score consistency.
-- Keep the explicitly assumed single active kiosk tab in scope; do not claim cross-tab transaction safety or tamper resistance.
-- Once UI is implemented, use Playwright for mouse, keyboard, and touch flows; countdown, full run, visible score difference, lane pulses, results, initials fallback, rematch, repeated runs, frame throttling, and kiosk reset.
+- Injected storage tests cover missing records/storage, malformed JSON, oversized reads and writes, unknown schemas, incompatible envelope challenges, invalid incumbent replay quarantine/preservation, corrupt champion metadata/summary, read failure, write failure, stale completion, immutable reload equivalence, and preservation of invalid records on rejected writes. Pending-initials reload remains a future browser integration test.
+- V1 assumes one active local booth session/tab; do not claim cross-tab transaction safety or tamper resistance.
+- Playwright browser tests cover the three-second countdown, full 60-second run, keyboard and pointer input, first seat claim, reload recovery, malformed-storage preservation, and the 30-second `GUE` fallback. Attract and gameplay screenshots are written to ignored `test-results` artifacts.
+- Remaining browser coverage: `visibilitychange` abandonment, storage-write failure messaging, a successful defense/takeover, and rematch. Pagehide abandonment, touch input, and portrait attract controls are covered. Live ghost playback, achievements, and automatic post-results reset are not part of this integration yet.
 - Verify production assets and offline reload after service-worker caching is implemented. Capture browser evidence for meaningful visual changes.
 
 ## Completion evidence

@@ -97,3 +97,28 @@ export type RunSummary = Readonly<{
   resolvedAttacks: readonly AttackResolution[]
   checkpoint: RunCheckpoint | undefined
 }>
+
+export type ReplayInputEvent = Readonly<{
+  lane: Lane
+  atMs: number
+}>
+
+export type ReplayMetadata = Readonly<{
+  runId: string
+}>
+
+export type ReplayData = Readonly<{
+  schemaVersion: 1
+  challenge: ChallengeConfig
+  scheduleFingerprint: string
+  inputs: readonly ReplayInputEvent[]
+  metadata?: ReplayMetadata
+}>
+
+export type ReplayRecorder = Readonly<{
+  advanceTo: (elapsedMs: number) => void
+  submitInput: (lane: Lane, elapsedMs: number) => InputSubmission
+  getSnapshot: () => GameSnapshot
+  finishRun: () => RunSummary
+  getReplay: () => ReplayData
+}>

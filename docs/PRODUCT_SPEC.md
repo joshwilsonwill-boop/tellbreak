@@ -47,14 +47,14 @@ Track champion defences, completed local challenges faced, reign start time, las
 
 Achievements: `FEINT BREAKER` (at least one PERFECT or CLEAN counter against a feint); `PERFECT 10` (at least ten PERFECT counters); `PHOTO FINISH` (final margin under 200 points against the champion); `COMEBACK` (behind at the 30-second checkpoint and ahead at the end).
 
-Use exactly three alphanumeric initials. If initials are abandoned, use `GUE` after the specified timeout; the timeout duration still needs a decision. A one-tap rematch is required.
+Use exactly three alphanumeric initials. If initials are abandoned, use `GUE` after 30 seconds. A one-tap rematch is required.
 
 ## Screens and kiosk requirements
 
 - Attract screen: `SEAT OPEN` or `SEAT OCCUPIED`, champion initials and score, defences, challengers faced, reign start time, challenge button, and local top-ten ticker.
 - Gameplay: timer, player and ghost scores, exact score difference, streak, three lane pads, attack telegraph and commitment, pressure-phase indication, and champion lane pulses.
 - Results: one of `SEAT CLAIMED`, `SEAT TAKEN`, `SEAT DEFENDED`, or `RUN COMPLETE`; final score and margin; accuracy; PERFECT, CLEAN, GUARD, and MISS counts; best streak; leaderboard rank; achievements; initials entry; and rematch.
-- Support automatic kiosk reset. Its exact timing and behavior around abandoned or interrupted sessions remain to be decided.
+- Support automatic kiosk reset. Active runs are abandoned if the page is hidden/closed or the visible gameplay polling gap exceeds two seconds; abandoned runs do not affect the seat. The exact automatic reset delay after results remains unresolved.
 
 ## Technology, scope, and delivery
 
