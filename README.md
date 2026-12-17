@@ -2,6 +2,8 @@
 
 **Read the tell. Beat the champion. Take the seat.**
 
+**Play it live:** [tellbreak-amber.vercel.app](https://tellbreak-amber.vercel.app)
+
 Tellbreak is a 60-second, three-lane read-and-counter arcade game built for physical esports event booths. An opponent telegraphs an attack in one of three lanes. You counter it. In the final 10 seconds, the opponent starts lying: some telegraphs feint to one lane and commit to another. Read the commitment, not the preview, or you miss.
 
 Every player faces the exact same seeded challenge. That is the whole design. The current booth champion's run is recorded as a replay, validated by re-simulating it through the game engine, and played back on the attract screen for the next challenger to study. Beat the champion's score and the seat is yours. Tie or lose, and the champion defends.
