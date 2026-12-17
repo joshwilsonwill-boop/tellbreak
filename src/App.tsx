@@ -5,11 +5,16 @@ import { PRODUCTION_CHALLENGE } from './core/challenge'
 import { reconstructReplay } from './core/replay'
 import { createSeatState } from './core/champion'
 import type { SeatState } from './core/champion'
-import type { Lane, RunSummary } from './core/types'
+import { generateSchedule } from './core/schedule'
+import type { GameSnapshot, Lane, ReplayData, RunSummary } from './core/types'
 import { createGameplayController } from './game/controller'
 import type { GameplayController, GameplayControllerSnapshot } from './game/controller'
 import { ArenaScene } from './game/ArenaScene'
+import { createGameAudio } from './game/audio'
+import type { GameAudio } from './game/audio'
+import { deriveAudioCues } from './game/audioCues'
 import { normalizeEventTimestamp } from './game/input'
+import { createReplayPlayback } from './game/replayPlayback'
 import { createBrowserStoragePort } from './persistence/browserStorage'
 import { createSeatRepository } from './persistence/seatStorage'
 
@@ -30,6 +35,17 @@ function verifiedChampionSummary(state: SeatState | null): RunSummary | null {
   const champion = state?.champion
   if (champion === null || champion === undefined || 'replayStatus' in champion) return null
   return reconstructReplay(champion.replay, PRODUCTION_CHALLENGE)
+}
+
+function verifiedChampionReplay(state: SeatState | null): ReplayData | null {
+  const champion = state?.champion
+  if (champion === null || champion === undefined || 'replayStatus' in champion) return null
+  try {
+    reconstructReplay(champion.replay, PRODUCTION_CHALLENGE)
+    return champion.replay
+  } catch {
+    return null
+  }
 }
 
 function championInitials(state: SeatState | null): string | null {
@@ -81,15 +97,44 @@ function App() {
   const controllerRef = useRef<GameplayController | null>(null)
   const countdownStartedAt = useRef<number | null>(null)
   const inputPulseSequence = useRef(0)
+  const audioRef = useRef<GameAudio | null>(null)
+  const previousAudioSnapshot = useRef<GameSnapshot | null>(null)
+  const audioFinishPlayed = useRef(false)
+  const countdownCueValue = useRef<number | null>(null)
+  const audioSchedule = useMemo(() => generateSchedule(PRODUCTION_CHALLENGE), [])
+
+  const unlockAudio = useCallback((): GameAudio => {
+    if (audioRef.current === null) audioRef.current = createGameAudio()
+    return audioRef.current
+  }, [])
+
+  const syncAudioSnapshot = useCallback((next: GameSnapshot) => {
+    const previous = previousAudioSnapshot.current
+    if (previous !== null) {
+      for (const cue of deriveAudioCues(audioSchedule, previous, next)) {
+        audioRef.current?.playCue(cue)
+      }
+    }
+    previousAudioSnapshot.current = next
+    if (next.status === 'FINISHED' && !audioFinishPlayed.current) {
+      audioFinishPlayed.current = true
+      audioRef.current?.playFinish()
+    }
+  }, [audioSchedule])
+
+  useEffect(() => () => audioRef.current?.dispose(), [])
 
   const beginCountdown = useCallback(() => {
+    const audio = unlockAudio()
+    void audio.unlock().then(() => audio.playCountdown(3))
+    countdownCueValue.current = 3
     controllerRef.current = null
     setControllerSnapshot(null)
     setInitials('')
     countdownStartedAt.current = performance.now()
     setCountdown(3)
     setScreen('COUNTDOWN')
-  }, [])
+  }, [unlockAudio])
 
   const beginRun = useCallback(() => {
     const controller = createGameplayController({
@@ -99,7 +144,10 @@ function App() {
     })
     controller.startRun(performance.now())
     controllerRef.current = controller
-    setControllerSnapshot(controller.getSnapshot())
+    const initialSnapshot = controller.getSnapshot()
+    previousAudioSnapshot.current = initialSnapshot.game
+    audioFinishPlayed.current = false
+    setControllerSnapshot(initialSnapshot)
     setScreen('ACTIVE')
   }, [repository])
 
@@ -112,10 +160,18 @@ function App() {
       if (elapsedMs >= 3000) {
         window.clearInterval(intervalId)
         countdownStartedAt.current = null
+        audioRef.current?.playCountdown('GO')
         beginRun()
         return
       }
-      setCountdown(Math.max(1, 3 - Math.floor(elapsedMs / 1000)))
+      const nextCountdown = Math.max(1, 3 - Math.floor(elapsedMs / 1000))
+      if (nextCountdown !== countdownCueValue.current) {
+        countdownCueValue.current = nextCountdown
+        if (nextCountdown === 1 || nextCountdown === 2 || nextCountdown === 3) {
+          audioRef.current?.playCountdown(nextCountdown)
+        }
+      }
+      setCountdown(nextCountdown)
     }, 24)
     return () => window.clearInterval(intervalId)
   }, [beginRun, screen])
@@ -163,11 +219,12 @@ function App() {
       previousMonotonicMs = monotonicMs
       controller.advanceTo(monotonicMs)
       const next = controller.getSnapshot()
+      if (next.game !== null) syncAudioSnapshot(next.game)
       setControllerSnapshot(next)
       if (next.phase === 'INITIALS') setScreen('INITIALS')
     }, 50)
     return () => window.clearInterval(intervalId)
-  }, [abandonActiveRun, screen])
+  }, [abandonActiveRun, screen, syncAudioSnapshot])
 
   const submitLane = useCallback((lane: Lane, eventTimestampMs: number) => {
     const controller = controllerRef.current
@@ -175,8 +232,10 @@ function App() {
     inputPulseSequence.current += 1
     setInputPulse({ lane, id: inputPulseSequence.current })
     controller.submitInput(lane, normalizeEventTimestamp(eventTimestampMs, performance.timeOrigin))
-    setControllerSnapshot(controller.getSnapshot())
-  }, [])
+    const next = controller.getSnapshot()
+    if (next.game !== null) syncAudioSnapshot(next.game)
+    setControllerSnapshot(next)
+  }, [syncAudioSnapshot])
 
   useEffect(() => {
     if (screen !== 'ACTIVE') return
@@ -210,6 +269,11 @@ function App() {
   const activeChampionSummary = useMemo(
     () => verifiedChampionSummary(activeSeatState),
     [activeSeatState],
+  )
+  const attractReplay = useMemo(() => verifiedChampionReplay(seat.state), [seat.state])
+  const attractPlayback = useMemo(
+    () => createReplayPlayback(attractReplay, PRODUCTION_CHALLENGE),
+    [attractReplay],
   )
   const activeChampionName = championInitials(activeSeatState)
   const game = controllerSnapshot?.game ?? null
@@ -276,12 +340,15 @@ function App() {
       {screen === 'ATTRACT' && (
         <section className="attract-screen" id="home" aria-labelledby="attract-title">
           <div className="attract-arena" aria-hidden="true">
-            <ArenaScene challenge={PRODUCTION_CHALLENGE} mode="idle" />
+            <ArenaScene challenge={PRODUCTION_CHALLENGE} mode="idle" playback={attractPlayback} />
           </div>
           <div className="hero-copy">
             <p className="eyebrow">READ THE TELL. BEAT THE CHAMPION.</p>
             <h1 id="attract-title">Your seat<br /><span>is waiting.</span></h1>
             <p className="intro-copy">Three lanes. Sixty seconds. Watch the tell, then counter the committed lane.</p>
+            <p className="attract-replay-label">
+              {attractReplay === null ? 'DEMO RUN' : `CHAMPION REPLAY · ${activeChampionName ?? '???'}`}
+            </p>
             <div className="control-legend" aria-label="Controls">
               <span><kbd>A</kbd> / <kbd>←</kbd> LEFT</span>
               <span><kbd>S</kbd> / <kbd>↓</kbd> CENTRE</span>

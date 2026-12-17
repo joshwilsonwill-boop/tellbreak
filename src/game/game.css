@@ -119,6 +119,7 @@ button { color: inherit; }
 }
 .hero-copy h1 span, .interstitial h1 span { color: var(--mint); }
 .intro-copy { max-width: 440px; margin: 24px 0 22px; color: #b2bfce; font-size: 16px; line-height: 1.65; }
+.attract-replay-label { display: inline-flex; margin: 0 0 18px; padding: 8px 11px; border-left: 2px solid var(--mint); background: rgba(8, 24, 34, 0.72); color: #c4fff5; font: 700 10px/1.2 var(--mono); letter-spacing: 0.12em; box-shadow: 0 0 24px rgba(66, 232, 213, 0.08); }
 
 .control-legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 0 0 26px; color: var(--muted); font: 11px/1.8 var(--mono); }
 kbd {

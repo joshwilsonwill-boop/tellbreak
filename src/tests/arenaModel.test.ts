@@ -32,7 +32,7 @@ function snapshot(
   })
 }
 
-function resolution(at: number, lane?: Lane): AttackResolution {
+function resolution(at: number, lane?: Lane, streakAfter = lane === undefined ? 0 : 1): AttackResolution {
   const attempt = lane === undefined
     ? null
     : Object.freeze({ attackId: attack.id, lane, atMs: at })
@@ -42,7 +42,7 @@ function resolution(at: number, lane?: Lane): AttackResolution {
     timingErrorMs: lane === undefined ? null : 0,
     basePoints: lane === undefined ? 0 : 120,
     points: lane === undefined ? 0 : 120,
-    streakAfter: lane === undefined ? 0 : 1,
+    streakAfter,
     resolvedAtMs: at,
     attempt,
   })
@@ -56,12 +56,27 @@ describe('arena visual model', () => {
     expect(before.attacks).toEqual([
       { attackId: 7, lane: 'LEFT', progress: 479 / 900, committed: false, feintFlip: false },
     ])
+    expect(before.tell).toEqual({
+      phase: 'WINDUP',
+      lane: 'LEFT',
+      windupProgress: 479 / 480,
+      msSinceCommit: 0,
+      feint: false,
+    })
     expect(committed.attacks[0]).toMatchObject({
       attackId: 7,
       lane: 'RIGHT',
       committed: true,
       feintFlip: true,
     })
+    expect(committed.tell).toEqual({
+      phase: 'COMMITTED',
+      lane: 'RIGHT',
+      windupProgress: 1,
+      msSinceCommit: 0,
+      feint: true,
+    })
+    expect(getArenaVisualState([attack], snapshot(1525)).tell.msSinceCommit).toBe(45)
   })
 
   it('hides attacks before their telegraph and after their inclusive response window', () => {
@@ -76,11 +91,11 @@ describe('arena visual model', () => {
   })
 
   it('emits recent resolution effects at the attempted lane and expires them after 700 ms', () => {
-    const recent = getArenaVisualState([attack], snapshot(2500, [resolution(2000, 'CENTRE')]))
-    const expired = getArenaVisualState([attack], snapshot(2701, [resolution(2000, 'CENTRE')]))
+    const recent = getArenaVisualState([attack], snapshot(1800, [resolution(1450, 'CENTRE')]))
+    const expired = getArenaVisualState([attack], snapshot(2151, [resolution(1450, 'CENTRE')]))
 
     expect(recent.effects).toEqual([
-      { attackId: 7, lane: 'CENTRE', grade: 'PERFECT', ageMs: 500 },
+      { attackId: 7, lane: 'CENTRE', grade: 'PERFECT', ageMs: 350, originProgress: 0.5 },
     ])
     expect(expired.effects).toEqual([])
   })
@@ -88,6 +103,24 @@ describe('arena visual model', () => {
   it('activates the pressure phase at 50000 ms', () => {
     expect(getArenaVisualState([], snapshot(49_999)).pressureActive).toBe(false)
     expect(getArenaVisualState([], snapshot(50_000)).pressureActive).toBe(true)
+    expect(getArenaVisualState([], snapshot(49_999)).pressureProgress).toBe(0)
+    expect(getArenaVisualState([], snapshot(55_000)).pressureProgress).toBe(0.5)
+    expect(getArenaVisualState([], snapshot(60_000)).pressureProgress).toBe(1)
+    expect(getArenaVisualState([], snapshot(61_000)).pressureProgress).toBe(1)
+  })
+
+  it.each([
+    [3, 1.5],
+    [6, 2],
+    [10, 3],
+  ] as const)('pulses the camera at streak milestone %i with multiplier x%f', (streak, multiplier) => {
+    const visual = getArenaVisualState([attack], snapshot(1700, [resolution(1500, 'RIGHT', streak)]))
+    expect(visual.streakPulse).toEqual({ multiplier, ageMs: 200 })
+  })
+
+  it('does not pulse on a non-milestone and expires the latest streak pulse', () => {
+    expect(getArenaVisualState([attack], snapshot(1700, [resolution(1500, 'RIGHT', 2)])).streakPulse).toBeNull()
+    expect(getArenaVisualState([attack], snapshot(2301, [resolution(1500, 'RIGHT', 3)])).streakPulse).toBeNull()
   })
 
   it('does not keep a resolved attack visible while its response window remains open', () => {

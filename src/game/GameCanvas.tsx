@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { generateSchedule } from '../core/schedule'
 import type { Attack, ChallengeConfig, GameSnapshot, Lane } from '../core/types'
+import type { ReplayPlayback } from './replayPlayback'
 
 const LANES: readonly Lane[] = ['LEFT', 'CENTRE', 'RIGHT']
 
 type GameCanvasProps = Readonly<{
   challenge: ChallengeConfig
   snapshot: GameSnapshot
+  playback?: ReplayPlayback
 }>
 
 function laneIndex(lane: Lane): number {
@@ -60,8 +62,13 @@ function drawGame(canvas: HTMLCanvasElement, attacks: readonly Attack[], snapsho
   context.stroke()
 
   const elapsedMs = snapshot.elapsedMs
+  const resolvedIds = new Set(snapshot.resolvedAttacks.map((resolution) => resolution.attackId))
   for (const attack of attacks) {
-    if (attack.telegraphAtMs > elapsedMs || attack.impactAtMs + 180 < elapsedMs) continue
+    if (
+      attack.telegraphAtMs > elapsedMs ||
+      attack.impactAtMs + 180 < elapsedMs ||
+      resolvedIds.has(attack.id)
+    ) continue
     const committed = elapsedMs >= attack.commitmentAtMs
     const visibleLane = committed ? attack.committedLane : attack.previewLane
     const progress = Math.min(1.05, Math.max(0, (elapsedMs - attack.telegraphAtMs) / (attack.impactAtMs - attack.telegraphAtMs)))
@@ -112,7 +119,7 @@ function drawGame(canvas: HTMLCanvasElement, attacks: readonly Attack[], snapsho
   }
 }
 
-export function GameCanvas({ challenge, snapshot }: GameCanvasProps) {
+export function GameCanvas({ challenge, snapshot, playback }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const schedule = useMemo(() => generateSchedule(challenge), [challenge])
   const latestSnapshot = useRef(snapshot)
@@ -125,13 +132,22 @@ export function GameCanvas({ challenge, snapshot }: GameCanvasProps) {
     const canvas = canvasRef.current
     if (canvas === null) return
     let frameId = 0
-    const render = () => {
-      drawGame(canvas, schedule, latestSnapshot.current)
+    const render = (timeMs: number) => {
+      let renderSnapshot = latestSnapshot.current
+      if (playback !== undefined) {
+        const elapsedMs = Math.floor(timeMs % challenge.durationMs)
+        try {
+          renderSnapshot = playback.snapshotAt(elapsedMs)
+        } catch {
+          renderSnapshot = latestSnapshot.current
+        }
+      }
+      drawGame(canvas, schedule, renderSnapshot)
       frameId = window.requestAnimationFrame(render)
     }
     frameId = window.requestAnimationFrame(render)
     return () => window.cancelAnimationFrame(frameId)
-  }, [schedule])
+  }, [challenge.durationMs, playback, schedule])
 
   return <canvas ref={canvasRef} className="game-canvas" aria-hidden="true" />
 }

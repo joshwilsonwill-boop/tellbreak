@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { generateSchedule } from '../core/schedule'
 import type { Attack, ChallengeConfig, GameSnapshot, Lane } from '../core/types'
 import { GameCanvas } from './GameCanvas'
 import { getArenaVisualState } from './arenaModel'
+import type { ReplayPlayback } from './replayPlayback'
+import { createReplayPlayback } from './replayPlayback'
 
 const LANE_X: Readonly<Record<Lane, number>> = Object.freeze({ LEFT: -3, CENTRE: 0, RIGHT: 3 })
 const LANE_COLORS: Readonly<Record<Lane, number>> = Object.freeze({ LEFT: 0xffa45f, CENTRE: 0x4ce8d4, RIGHT: 0x9990ff })
-const MIN_RENDER_INTERVAL_MS = 50
+const AUTOMATED_RENDERER = typeof navigator !== 'undefined' && navigator.webdriver
+const MIN_RENDER_INTERVAL_MS = AUTOMATED_RENDERER ? 50 : 0
 const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze({
   elapsedMs: 0,
   status: 'ACTIVE',
@@ -30,6 +37,7 @@ type ArenaSceneProps = Readonly<{
   snapshot?: GameSnapshot
   mode: 'idle' | 'play'
   inputPulse?: InputPulse | null
+  playback?: ReplayPlayback
 }>
 
 type AttackVisual = ReturnType<typeof getArenaVisualState>['attacks'][number]
@@ -46,6 +54,7 @@ type EffectMeshes = Readonly<{
   group: THREE.Group
   material: THREE.MeshBasicMaterial
   particles: readonly THREE.Mesh<THREE.IcosahedronGeometry, THREE.MeshBasicMaterial>[]
+  crack: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>
 }>
 
 function addBox(
@@ -60,7 +69,13 @@ function addBox(
   return mesh
 }
 
-function createSentinel(scene: THREE.Scene): Readonly<{ body: THREE.Group; attackArm: THREE.Group }> {
+function createSentinel(scene: THREE.Scene): Readonly<{
+  body: THREE.Group
+  attackArm: THREE.Group
+  head: THREE.Mesh<THREE.IcosahedronGeometry, THREE.MeshStandardMaterial>
+  visor: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>
+  fakeRing: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>
+}> {
   const sentinel = new THREE.Group()
   sentinel.position.set(0, 0, -12.5)
   sentinel.scale.setScalar(1.55)
@@ -68,7 +83,8 @@ function createSentinel(scene: THREE.Scene): Readonly<{ body: THREE.Group; attac
 
   const darkMetal = new THREE.MeshStandardMaterial({ color: 0x101b2c, metalness: 0.82, roughness: 0.28 })
   const brightMetal = new THREE.MeshStandardMaterial({ color: 0x34445b, metalness: 0.88, roughness: 0.22 })
-  const cyan = new THREE.MeshStandardMaterial({ color: 0x1d7f85, emissive: 0x20e5d2, emissiveIntensity: 2.3, metalness: 0.55, roughness: 0.25 })
+  const cyan = new THREE.MeshStandardMaterial({ color: 0x1d7f85, emissive: 0x20e5d2, emissiveIntensity: 1.1, metalness: 0.55, roughness: 0.25 })
+  const visorMaterial = cyan.clone()
   const eye = new THREE.MeshBasicMaterial({ color: 0xcaffff })
 
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.15, 0.4, 8), darkMetal)
@@ -94,9 +110,16 @@ function createSentinel(scene: THREE.Scene): Readonly<{ body: THREE.Group; attac
   head.scale.set(0.92, 1.12, 0.78)
   head.position.set(0, 3.05, 0.05)
   sentinel.add(head)
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.13, 0.16), cyan)
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.13, 0.16), visorMaterial)
   visor.position.set(0, 3.12, 0.48)
   sentinel.add(visor)
+  const fakeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.8, 0.045, 10, 48),
+    new THREE.MeshBasicMaterial({ color: 0xff4bbf, transparent: true, opacity: 0 }),
+  )
+  fakeRing.position.set(0, 3.05, 0.66)
+  fakeRing.visible = false
+  sentinel.add(fakeRing)
   for (const x of [-0.19, 0.19]) {
     const eyeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), eye)
     eyeMesh.position.set(x, 3.11, 0.59)
@@ -121,7 +144,7 @@ function createSentinel(scene: THREE.Scene): Readonly<{ body: THREE.Group; attac
   attackArm.add(gauntlet)
   const blade = new THREE.Mesh(
     new THREE.BoxGeometry(0.11, 1.35, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0x7d2947, emissive: 0xff456e, emissiveIntensity: 2.4, metalness: 0.6, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0x7d2947, emissive: 0xff456e, emissiveIntensity: 1.2, metalness: 0.6, roughness: 0.2 }),
   )
   blade.position.set(0.58, -1.48, 0.12)
   attackArm.add(blade)
@@ -130,7 +153,7 @@ function createSentinel(scene: THREE.Scene): Readonly<{ body: THREE.Group; attac
   counterArm.rotation.z = 0.48
   sentinel.add(counterArm)
 
-  return Object.freeze({ body: sentinel, attackArm })
+  return Object.freeze({ body: sentinel, attackArm, head, visor, fakeRing })
 }
 
 function createAttackMeshes(scene: THREE.Scene, count: number): readonly AttackMeshes[] {
@@ -143,7 +166,7 @@ function createAttackMeshes(scene: THREE.Scene, count: number): readonly AttackM
     const shardMaterial = new THREE.MeshStandardMaterial({
       color: 0x52fff0,
       emissive: 0x18e8d2,
-      emissiveIntensity: 2.1,
+      emissiveIntensity: 1.2,
       metalness: 0.55,
       roughness: 0.18,
       flatShading: true,
@@ -161,6 +184,14 @@ function createAttackMeshes(scene: THREE.Scene, count: number): readonly AttackM
 
 function createEffectMeshes(scene: THREE.Scene, count: number): readonly EffectMeshes[] {
   const particleGeometry = new THREE.IcosahedronGeometry(0.07, 0)
+  const crackGeometry = new THREE.BufferGeometry()
+  crackGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -0.62, 0, -0.7, -0.12, 0, -0.2,
+    -0.12, 0, -0.2, -0.26, 0, 0.24,
+    -0.26, 0, 0.24, 0.28, 0, 0.68,
+    0.28, 0, 0.68, 0.15, 0, 0.05,
+    0.15, 0, 0.05, 0.63, 0, -0.55,
+  ], 3))
   const effects = Array.from({ length: count }, () => {
     const group = new THREE.Group()
     group.visible = false
@@ -170,8 +201,14 @@ function createEffectMeshes(scene: THREE.Scene, count: number): readonly EffectM
       group.add(particle)
       return particle
     })
+    const crack = new THREE.LineSegments(
+      crackGeometry,
+      new THREE.LineBasicMaterial({ color: 0xff456e, transparent: true, opacity: 0 }),
+    )
+    crack.visible = false
+    group.add(crack)
     scene.add(group)
-    return Object.freeze({ group, material, particles: Object.freeze(particles) })
+    return Object.freeze({ group, material, particles: Object.freeze(particles), crack })
   })
   return Object.freeze(effects)
 }
@@ -199,27 +236,35 @@ function setEffectVisual(mesh: EffectMeshes, visual: EffectVisual): void {
       : 0x5effe5
   const progress = visual.ageMs / 700
   mesh.group.visible = true
-  mesh.group.position.set(LANE_X[visual.lane], 0.2, 1.3)
+  mesh.group.position.set(LANE_X[visual.lane], 0.08, THREE.MathUtils.lerp(-9.5, 1.5, visual.originProgress))
   mesh.material.color.setHex(color)
   mesh.material.opacity = 1 - progress
+  mesh.crack.visible = visual.grade === 'MISS'
+  mesh.crack.material.opacity = 1 - progress
   mesh.particles.forEach((particle, index) => {
     const angle = (index / mesh.particles.length) * Math.PI * 2
-    const radius = 0.25 + progress * 2.2
-    particle.position.set(Math.cos(angle) * radius, Math.sin(angle * 2) * progress * 1.6, Math.sin(angle) * radius)
-    particle.scale.setScalar(1 - progress * 0.75)
+    const radius = progress * (visual.grade === 'GUARD' ? 0.9 : 2.5)
+    const fall = progress * progress * 2.8
+    particle.visible = visual.grade !== 'MISS' && (visual.grade !== 'GUARD' || index === 0)
+    particle.position.set(
+      Math.cos(angle) * radius,
+      progress * (1.25 + (index % 3) * 0.16) - fall,
+      Math.sin(angle) * radius,
+    )
+    particle.scale.setScalar(1 - progress * 0.78)
   })
 }
 
 function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Readonly<{
-  render: (snapshot: GameSnapshot, mode: 'idle' | 'play', timeMs: number, inputLane: Lane | null) => void
+  render: (snapshot: GameSnapshot, mode: 'idle' | 'play', timeMs: number, deltaSeconds: number, inputLane: Lane | null) => void
   resize: () => void
   dispose: () => void
 }> {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.25
+  renderer.toneMappingExposure = 1.05
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x050914)
@@ -228,12 +273,25 @@ function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Re
   const cameraBase = new THREE.Vector3(0, 4.7, 10.8)
   camera.position.copy(cameraBase)
   camera.lookAt(0, 1.4, -7.5)
+  const composer = AUTOMATED_RENDERER ? null : new EffectComposer(renderer)
+  let renderPass: RenderPass | null = null
+  let bloomPass: UnrealBloomPass | null = null
+  let outputPass: OutputPass | null = null
+  if (composer !== null) {
+    composer.setPixelRatio(Math.min(renderer.getPixelRatio() * 0.72, 1.25))
+    renderPass = new RenderPass(scene, camera)
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.35, 0.55)
+    outputPass = new OutputPass()
+    composer.addPass(renderPass)
+    composer.addPass(bloomPass)
+    composer.addPass(outputPass)
+  }
 
   scene.add(new THREE.HemisphereLight(0xbdeeff, 0x080a16, 1.65))
   const keyLight = new THREE.DirectionalLight(0xa6f7ff, 2.1)
   keyLight.position.set(-6, 9, 5)
   scene.add(keyLight)
-  const sentinelLight = new THREE.PointLight(0x21e8d5, 34, 20, 2)
+  const sentinelLight = new THREE.PointLight(0x21e8d5, 18, 20, 2)
   sentinelLight.position.set(0, 3.1, -12.5)
   scene.add(sentinelLight)
   const pressureLight = new THREE.PointLight(0xff304f, 0, 22, 2)
@@ -287,6 +345,7 @@ function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Re
   dais.position.set(0, 0.2, -13)
   scene.add(dais)
   const sentinel = createSentinel(scene)
+  const visorTargetColor = new THREE.Color()
   const attackPool = createAttackMeshes(scene, 2)
   const effectPool = createEffectMeshes(scene, 3)
 
@@ -295,18 +354,19 @@ function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Re
     const width = Math.max(1, bounds.width)
     const height = Math.max(1, bounds.height)
     renderer.setSize(width, height, false)
+    composer?.setSize(width, height)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
   }
   resize()
 
-  function render(snapshot: GameSnapshot, mode: 'idle' | 'play', timeMs: number, inputLane: Lane | null): void {
-    const elapsedMs = mode === 'idle'
-      ? Math.floor((timeMs % 15_000))
-      : snapshot.elapsedMs
-    const currentSnapshot = elapsedMs === snapshot.elapsedMs
-      ? snapshot
-      : Object.freeze({ ...snapshot, elapsedMs })
+  function render(
+    currentSnapshot: GameSnapshot,
+    mode: 'idle' | 'play',
+    timeMs: number,
+    deltaSeconds: number,
+    inputLane: Lane | null,
+  ): void {
     const visuals = getArenaVisualState(schedule, currentSnapshot)
     attackPool.forEach((mesh) => { mesh.group.visible = false })
     effectPool.forEach((mesh) => { mesh.group.visible = false })
@@ -321,16 +381,38 @@ function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Re
     })
 
     const actionableLane = currentSnapshot.currentActionableAttack?.committedLane
-    const targetLane = visuals.attacks[0]?.lane ?? actionableLane
+    const targetLane = visuals.tell.lane ?? actionableLane
     const targetX = targetLane === undefined ? Math.sin(timeMs * 0.0006) * 1.2 : LANE_X[targetLane]
-    sentinel.body.rotation.z = THREE.MathUtils.damp(sentinel.body.rotation.z, -targetX * 0.025, 3.2, 1 / 60)
-    sentinel.attackArm.position.x = THREE.MathUtils.damp(sentinel.attackArm.position.x, 0.88 + targetX * 0.22, 3.6, 1 / 60)
+    const windup = visuals.tell.phase === 'WINDUP' ? visuals.tell.windupProgress : 0
+    const snap = visuals.tell.phase === 'COMMITTED' ? Math.exp(-visuals.tell.msSinceCommit / 230) : 0
+    const tellStrength = visuals.tell.phase === 'WINDUP' ? windup * 0.8 : snap
+    const feintAge = visuals.tell.feint ? visuals.tell.msSinceCommit : Number.POSITIVE_INFINITY
+    const feintJerk = feintAge < 360 ? Math.sin((feintAge / 360) * Math.PI) : 0
+    sentinel.visor.material.color
+      .setHex(0x1d7f85)
+      .lerp(visorTargetColor.setHex(targetLane === undefined ? 0x1d7f85 : LANE_COLORS[targetLane]), tellStrength)
+    sentinel.visor.material.emissive.setHex(targetLane === undefined ? 0x20e5d2 : LANE_COLORS[targetLane])
+    sentinel.body.rotation.z = THREE.MathUtils.damp(
+      sentinel.body.rotation.z,
+      -targetX * (0.025 + windup * 0.018) + feintJerk * 0.12,
+      3.2,
+      deltaSeconds,
+    )
+    sentinel.attackArm.position.x = THREE.MathUtils.damp(
+      sentinel.attackArm.position.x,
+      0.88 + targetX * 0.22 - windup * 0.28 + snap * 0.18,
+      3.6,
+      deltaSeconds,
+    )
     sentinel.attackArm.rotation.z = THREE.MathUtils.damp(
       sentinel.attackArm.rotation.z,
-      targetLane === undefined ? Math.sin(timeMs * 0.001) * 0.06 : -0.12 - (currentSnapshot.currentActionableAttack === undefined ? 0 : 0.55),
+      targetLane === undefined ? Math.sin(timeMs * 0.001) * 0.06 : -0.12 - windup * 0.32 - snap * 0.72,
       4,
-      1 / 60,
+      deltaSeconds,
     )
+    sentinel.head.position.x = THREE.MathUtils.damp(sentinel.head.position.x, feintJerk * 0.2, 8, deltaSeconds)
+    sentinel.fakeRing.visible = feintAge < 360
+    sentinel.fakeRing.material.opacity = Math.max(0, 1 - feintAge / 360)
 
     laneRings.forEach((ring, index) => {
       const lane = (['LEFT', 'CENTRE', 'RIGHT'] as const)[index]
@@ -341,12 +423,22 @@ function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Re
       ring.scale.setScalar(lane === inputLane ? 1.16 : 1)
     })
 
-    pressureLight.intensity = visuals.pressureActive ? 5 + Math.max(0, Math.sin(timeMs * 0.006)) * 8 : 0
+    pressureLight.intensity = visuals.pressureProgress * (5 + Math.max(0, Math.sin(timeMs * 0.006)) * 8)
     const missAge = visuals.effects.find((effect) => effect.grade === 'MISS')?.ageMs
     const shake = missAge === undefined ? 0 : Math.sin(timeMs * 0.05) * (1 - missAge / 700) * 0.12
-    camera.position.set(cameraBase.x + shake, cameraBase.y + Math.abs(shake) * 0.25, cameraBase.z)
+    const streakStrength = visuals.streakPulse === null
+      ? 0
+      : (1 - visuals.streakPulse.ageMs / 700) * visuals.streakPulse.multiplier / 3
+    camera.fov = 42 - streakStrength * 5
+    camera.updateProjectionMatrix()
+    camera.position.set(
+      cameraBase.x + shake,
+      cameraBase.y - visuals.pressureProgress * 0.25 + Math.abs(shake) * 0.25,
+      cameraBase.z - visuals.pressureProgress * 1.8,
+    )
     camera.lookAt(0, 1.4, -7.5)
-    renderer.render(scene, camera)
+    if (composer === null) renderer.render(scene, camera)
+    else composer.render(deltaSeconds)
   }
 
   function dispose(): void {
@@ -362,21 +454,26 @@ function createArena(canvas: HTMLCanvasElement, schedule: readonly Attack[]): Re
     })
     geometries.forEach((geometry) => geometry.dispose())
     materials.forEach((material) => material.dispose())
+    renderPass?.dispose()
+    bloomPass?.dispose()
+    outputPass?.dispose()
+    composer?.dispose()
     renderer.dispose()
   }
 
   return Object.freeze({ render, resize, dispose })
 }
 
-export function ArenaScene({ challenge, snapshot, mode, inputPulse = null }: ArenaSceneProps) {
+export function ArenaScene({ challenge, snapshot, mode, inputPulse = null, playback }: ArenaSceneProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const latest = useRef({ snapshot: snapshot ?? EMPTY_SNAPSHOT, mode, inputPulse })
+  const latest = useRef({ snapshot: snapshot ?? EMPTY_SNAPSHOT, mode, inputPulse, playback })
   const [webglFailed, setWebglFailed] = useState(false)
   const schedule = useMemo(() => generateSchedule(challenge), [challenge])
+  const demoPlayback = useMemo(() => createReplayPlayback(null, challenge), [challenge])
 
   useEffect(() => {
-    latest.current = { snapshot: snapshot ?? EMPTY_SNAPSHOT, mode, inputPulse }
-  }, [snapshot, mode, inputPulse])
+    latest.current = { snapshot: snapshot ?? EMPTY_SNAPSHOT, mode, inputPulse, playback }
+  }, [snapshot, mode, inputPulse, playback])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -389,6 +486,7 @@ export function ArenaScene({ challenge, snapshot, mode, inputPulse = null }: Are
     let pulseLane = latest.current.inputPulse?.lane ?? null
     let pulseUntilMs = 0
     let lastRenderAtMs = Number.NEGATIVE_INFINITY
+    let previousFrameAtMs: number | null = null
     const renderFrame = (timeMs: number) => {
       if (arena === null || disposed) return
       const current = latest.current
@@ -399,7 +497,26 @@ export function ArenaScene({ challenge, snapshot, mode, inputPulse = null }: Are
       }
       if (timeMs - lastRenderAtMs >= MIN_RENDER_INTERVAL_MS) {
         lastRenderAtMs = timeMs
-        arena.render(current.snapshot, current.mode, timeMs, timeMs <= pulseUntilMs ? pulseLane : null)
+        const deltaSeconds = previousFrameAtMs === null
+          ? 0
+          : Math.min(0.1, Math.max(0, (timeMs - previousFrameAtMs) / 1000))
+        previousFrameAtMs = timeMs
+        let renderSnapshot = current.snapshot
+        let renderInputLane = timeMs <= pulseUntilMs ? pulseLane : null
+        if (current.mode === 'idle') {
+          const elapsedMs = Math.floor(timeMs % challenge.durationMs)
+          try {
+            renderSnapshot = (current.playback ?? demoPlayback).snapshotAt(elapsedMs)
+          } catch {
+            renderSnapshot = EMPTY_SNAPSHOT
+          }
+          const latestAttempt = renderSnapshot.acceptedAttempts.at(-1)
+          renderInputLane = latestAttempt !== undefined &&
+            renderSnapshot.elapsedMs - latestAttempt.atMs <= 230
+            ? latestAttempt.lane
+            : null
+        }
+        arena.render(renderSnapshot, current.mode, timeMs, deltaSeconds, renderInputLane)
       }
       frameId = window.requestAnimationFrame(renderFrame)
     }
@@ -432,10 +549,16 @@ export function ArenaScene({ challenge, snapshot, mode, inputPulse = null }: Are
       canvas.removeEventListener('webglcontextlost', handleContextLost)
       arena?.dispose()
     }
-  }, [schedule, webglFailed])
+  }, [challenge.durationMs, demoPlayback, schedule, webglFailed])
 
   if (webglFailed) {
-    return <GameCanvas challenge={challenge} snapshot={snapshot ?? EMPTY_SNAPSHOT} />
+    return (
+      <GameCanvas
+        challenge={challenge}
+        snapshot={snapshot ?? EMPTY_SNAPSHOT}
+        {...(mode === 'idle' ? { playback: playback ?? demoPlayback } : {})}
+      />
+    )
   }
 
   return <canvas ref={canvasRef} className="arena-canvas" aria-hidden="true" />

@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
 test('plays the full challenge with keyboard, pointer, and touch input, claims the seat, and reloads the champion', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: /Your seat/ })).toBeVisible()
   await expect(page.getByText('SEAT OPEN')).toBeVisible()
+  await expect(page.getByText('DEMO RUN', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('attract-screen.png'), fullPage: true })
   await page.getByRole('button', { name: /TAKE THE CHALLENGE/ }).click()
   await expect(page.getByText('3', { exact: true })).toBeVisible()
@@ -35,6 +36,7 @@ test('plays the full challenge with keyboard, pointer, and touch input, claims t
   await page.reload()
   await expect(page.getByText('SEAT OCCUPIED')).toBeVisible()
   await expect(page.locator('.champion-name')).toHaveText('TST')
+  await expect(page.getByText('CHAMPION REPLAY · TST', { exact: true })).toBeVisible()
 })
 
 test('preserves malformed local data, allows unsaved play, and uses GUE after the initials timeout', async ({ page }) => {
@@ -82,4 +84,16 @@ test('falls back to the Canvas renderer when WebGL cannot initialize', async ({ 
   await page.reload()
 
   await expect(page.locator('.attract-arena .game-canvas')).toBeVisible()
+})
+
+test('renders the normal bloom-enabled attract scene outside WebDriver', async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false })
+  })
+  await page.reload()
+
+  await expect(page.getByText('DEMO RUN', { exact: true })).toBeVisible()
+  await expect(page.locator('.attract-arena .arena-canvas')).toBeVisible()
+  expect(await page.evaluate(() => navigator.webdriver)).toBe(false)
+  await page.screenshot({ path: testInfo.outputPath('normal-renderer-attract.png'), fullPage: true })
 })
