@@ -5,7 +5,7 @@ This log separates locked product requirements from operational assumptions and 
 ## D-001 — Product and technology contract
 
 - **Status:** Locked by the Tellbreak engineering contract.
-- **Decision:** V1 is an offline-capable 60-second, three-lane event mini-game using Vite, React, strict TypeScript, Canvas 2D, Vitest, Playwright when UI testing is ready, Web Audio API, localStorage, and later a service worker. Gameplay rules stay independent of React, DOM, rendering, and storage.
+- **Decision:** V1 is an offline-capable 60-second, three-lane event mini-game using Vite, React, strict TypeScript, three.js/WebGL for the original 3D arena, Vitest, Playwright, Web Audio API, localStorage, and later a service worker. Canvas 2D remains the WebGL-unavailable fallback. Gameplay rules stay independent of React, DOM, rendering, and storage. The original Canvas-only rendering choice was superseded with Joshua's approval under D-013.
 - **Consequence:** No backend, cloud leaderboard, authentication, multiplayer service, runtime AI, or V1.1 features are part of this foundation.
 
 ## D-002 — Challenge identity and deterministic schedule
@@ -80,3 +80,10 @@ This log separates locked product requirements from operational assumptions and 
 - **Status:** Locked.
 - **Decision:** Do not implement V1.1 features before V1. Replay acceptance is due December 27, 2026; if it misses, remove replay and ship standalone. Target submission is January 9, 2027; deadline is January 12, 2027 at 20:00 WAT.
 - **Consequence:** Protect a working standalone game from replay scope risk.
+
+## D-013 — Original 3D arena renderer
+
+- **Status:** Approved by Joshua on 2026-12-17; implemented as a presentation-only layer.
+- **Context:** The first playable prototype's flat Canvas lane shapes did not deliver the visual impact expected for the hackathon. The product owner explicitly approved three.js despite the original Canvas 2D constraint.
+- **Decision:** Use three.js/WebGL to render an original neon arena with three lanes, a constructed sentinel opponent, telegraphing attack shards, lane impact rings, counter particles, and pressure-phase lighting. Retain the existing Canvas renderer as a runtime fallback when WebGL is unavailable. The 3D layer consumes the generated schedule and immutable engine snapshots; it does not calculate scoring, alter attack timing, or reveal a feint's committed lane before commitment. No third-party game assets or runtime AI are used.
+- **Consequences:** Add `three` and `@types/three`; accept the larger browser bundle and WebGL hardware dependency. Keep the pure visual-state mapping separately tested, dispose renderer resources on unmount, and verify both WebGL behavior and fallback behavior in browser tests. The production challenge, PRNG, schedule, scoring, replay, and persistence contracts remain unchanged.

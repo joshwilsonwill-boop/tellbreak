@@ -85,6 +85,8 @@ button { color: inherit; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 12px currentColor; }
 
 .attract-screen {
+  position: relative;
+  isolation: isolate;
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.8fr);
@@ -92,6 +94,18 @@ button { color: inherit; }
   align-content: center;
   padding: clamp(42px, 8vh, 82px) 0 34px;
 }
+
+.attract-arena {
+  position: absolute;
+  z-index: 0;
+  inset: 0 -7vw;
+  overflow: hidden;
+  opacity: 0.48;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.attract-screen > :not(.attract-arena) { position: relative; z-index: 1; }
+.attract-arena .arena-canvas, .attract-arena .game-canvas { width: 100%; height: 100%; border: 0; border-radius: 0; }
 
 .hero-copy { align-self: center; }
 .eyebrow { margin: 0 0 16px; color: var(--mint); font: 700 11px/1.4 var(--mono); letter-spacing: 0.18em; }
@@ -182,7 +196,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .countdown-number { color: var(--ink); font: 700 clamp(130px, 24vw, 260px)/0.9 var(--mono); letter-spacing: -0.12em; text-shadow: 0 0 50px rgba(66, 232, 213, 0.15); }
 .countdown-caption { margin-top: 24px; color: var(--mint); font: 700 12px/1 var(--mono); letter-spacing: 0.2em; }
 
-.play-screen { width: min(100%, 980px); margin: 0 auto; padding: 26px 0 18px; }
+.play-screen { width: min(100%, 1120px); margin: 0 auto; padding: 26px 0 18px; }
 .play-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 14px; }
 .play-header .eyebrow { margin-bottom: 8px; }
 .play-target { color: var(--muted); font: 700 11px/1 var(--mono); letter-spacing: 0.1em; }
@@ -197,7 +211,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .pressure-pill.active { border-color: rgba(251, 113, 133, 0.6); color: #ff9dad; }
 .champion-target { margin-left: auto; }
 .champion-target strong { color: var(--mint); }
-.game-canvas { display: block; width: 100%; height: clamp(260px, 40vh, 390px); border: 1px solid var(--panel-border); border-radius: 6px; }
+.arena-canvas, .game-canvas { display: block; width: 100%; height: clamp(320px, 48vh, 540px); border: 1px solid rgba(98, 206, 221, 0.26); border-radius: 7px; background: #050914; box-shadow: inset 0 0 55px rgba(20, 190, 185, 0.06), 0 18px 70px rgba(0, 0, 0, 0.28); }
 .pad-instruction { margin: 17px 0 10px; color: var(--quiet); font: 700 9px/1 var(--mono); letter-spacing: 0.16em; text-align: center; }
 .lane-pad-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .lane-pad { display: flex; min-height: 74px; align-items: center; justify-content: center; gap: 12px; border: 1px solid rgba(160, 185, 211, 0.26); border-radius: 5px; background: linear-gradient(180deg, #121d2a, #0d1520); cursor: pointer; touch-action: manipulation; font: 800 12px/1 var(--mono); letter-spacing: 0.12em; transition: background 100ms ease, border-color 100ms ease, transform 100ms ease; }
@@ -248,7 +262,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
   .timer-block { text-align: left; }
   .play-meta { flex-wrap: wrap; gap: 10px 14px; padding: 12px 0; }
   .champion-target { width: 100%; margin-left: 0; }
-  .game-canvas { height: 34vh; min-height: 230px; }
+  .arena-canvas, .game-canvas { height: clamp(280px, 42vh, 460px); min-height: 250px; }
+  .attract-arena { inset-inline: -18px; opacity: 0.26; mask-image: linear-gradient(180deg, #000, transparent 80%); }
   .lane-pad-row { gap: 7px; }
   .lane-pad { min-height: 68px; flex-direction: column; gap: 6px; font-size: 10px; }
   .result-grid { grid-template-columns: repeat(2, 1fr); }

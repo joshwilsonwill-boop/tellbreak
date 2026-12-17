@@ -7,7 +7,7 @@
 - `npm run test` — runs Vitest once; `npm run test:watch` runs its watch mode.
 - `npm run test:e2e` runs Playwright browser tests. Install a browser with `npx playwright install chromium` in a fresh environment; this workspace uses an ignored, locally installed headless Chromium shell.
 
-The Vitest suite exercises the PRNG, challenge schedule, deterministic scoring, event-time processing, replay recording/reconstruction, champion transitions, injected storage, gameplay-controller orchestration, event-time normalization, and a smoke test. Browser storage and the first playable attract/game/results flow are integrated.
+The Vitest suite exercises the PRNG, challenge schedule, deterministic scoring, event-time processing, replay recording/reconstruction, champion transitions, injected storage, gameplay-controller orchestration, event-time normalization, arena visual-state mapping, and a smoke test. Browser storage and the first playable attract/game/results flow are integrated.
 
 ## Core unit tests (generator, scoring, and event-time engine implemented)
 
@@ -42,9 +42,15 @@ The Vitest suite exercises the PRNG, challenge schedule, deterministic scoring, 
 
 - Injected storage tests cover missing records/storage, malformed JSON, oversized reads and writes, unknown schemas, incompatible envelope challenges, invalid incumbent replay quarantine/preservation, corrupt champion metadata/summary, read failure, write failure, stale completion, immutable reload equivalence, and preservation of invalid records on rejected writes. Pending-initials reload remains a future browser integration test.
 - V1 assumes one active local booth session/tab; do not claim cross-tab transaction safety or tamper resistance.
-- Playwright browser tests cover the three-second countdown, full 60-second run, keyboard and pointer input, first seat claim, reload recovery, malformed-storage preservation, and the 30-second `GUE` fallback. Attract and gameplay screenshots are written to ignored `test-results` artifacts.
+- Playwright browser tests cover the three-second countdown, full 60-second run, keyboard and pointer input, first seat claim, reload recovery, malformed-storage preservation, the 30-second `GUE` fallback, and Canvas fallback when WebGL context creation fails. Attract and gameplay screenshots are written to ignored `test-results` artifacts.
 - Remaining browser coverage: `visibilitychange` abandonment, storage-write failure messaging, a successful defense/takeover, and rematch. Pagehide abandonment, touch input, and portrait attract controls are covered. Live ghost playback, achievements, and automatic post-results reset are not part of this integration yet.
 - Verify production assets and offline reload after service-worker caching is implemented. Capture browser evidence for meaningful visual changes.
+
+## 3D arena presentation tests
+
+- Pure visual-model tests verify that attacks are hidden before telegraph and after the inclusive response close, feints show preview then committed lanes only at commitment, movement progress is clamped, resolved attacks disappear, feedback expires, and pressure begins at `50000` ms.
+- Playwright exercises the attract and active screens with WebGL when available, preserves the existing gameplay flow and input controls, and captures screenshots for visual inspection. A browser test forces WebGL context creation to fail and asserts the attract screen switches to the existing Canvas fallback.
+- Rendering and visual effects may use animation-frame time for presentation only; schedule lookup is deterministic, and the gameplay controller remains authoritative for elapsed time, input, and scoring.
 
 ## Completion evidence
 

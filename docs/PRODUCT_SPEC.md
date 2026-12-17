@@ -58,7 +58,7 @@ Use exactly three alphanumeric initials. If initials are abandoned, use `GUE` af
 
 ## Technology, scope, and delivery
 
-Use Vite, React, strict TypeScript, Canvas 2D, Vitest, Playwright when browser UI is ready, Web Audio API, localStorage, and a service worker once the core experience is stable. Keep gameplay offline and avoid external gameplay APIs or runtime AI calls.
+Use Vite, React, strict TypeScript, three.js/WebGL for the original 3D arena, Vitest, Playwright, Web Audio API, localStorage, and a service worker once the core experience is stable. Keep a Canvas 2D fallback for devices where WebGL cannot initialize. Rendering is presentation-only: the event-time core remains pure TypeScript and independent of WebGL, Canvas, React, and animation timing. Keep gameplay offline and avoid external gameplay APIs or runtime AI calls.
 
 V1 comprises the complete playable game, deterministic challenge, feints, scoring and combo, Seat Duel replay, ghost comparison, champion progression, achievements, local top ten, initials, attract/results and kiosk flows, original sound/visuals, offline support, automated tests, public demo, and public repository. Explicit V1 exclusions include Next.js, backend/database/authentication, multiplayer networking, cloud leaderboards, GRID data, third-party game assets, React Native, Remotion, and FFmpeg. QR sharing, operator-controlled rounds, seat reset controls, and historical reign archive are V1.1 only and must not be pulled forward.
 

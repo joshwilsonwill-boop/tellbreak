@@ -67,3 +67,19 @@ test('keeps the challenge controls visible on a portrait viewport and abandons a
   await expect(page.getByRole('heading', { name: /Run abandoned/ })).toBeVisible()
   await expect(page.getByText(/No score or seat transition was saved/)).toBeVisible()
 })
+
+test('falls back to the Canvas renderer when WebGL cannot initialize', async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: function (this: HTMLCanvasElement, contextId: string, ...args: unknown[]) {
+        if (contextId.startsWith('webgl')) return null
+        return Reflect.apply(originalGetContext, this, [contextId, ...args])
+      },
+    })
+  })
+  await page.reload()
+
+  await expect(page.locator('.attract-arena .game-canvas')).toBeVisible()
+})

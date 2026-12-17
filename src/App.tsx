@@ -8,7 +8,7 @@ import type { SeatState } from './core/champion'
 import type { Lane, RunSummary } from './core/types'
 import { createGameplayController } from './game/controller'
 import type { GameplayController, GameplayControllerSnapshot } from './game/controller'
-import { GameCanvas } from './game/GameCanvas'
+import { ArenaScene } from './game/ArenaScene'
 import { normalizeEventTimestamp } from './game/input'
 import { createBrowserStoragePort } from './persistence/browserStorage'
 import { createSeatRepository } from './persistence/seatStorage'
@@ -77,8 +77,10 @@ function App() {
   const [initials, setInitials] = useState('')
   const [abandonReason, setAbandonReason] = useState('')
   const [controllerSnapshot, setControllerSnapshot] = useState<GameplayControllerSnapshot | null>(null)
+  const [inputPulse, setInputPulse] = useState<{ lane: Lane; id: number } | null>(null)
   const controllerRef = useRef<GameplayController | null>(null)
   const countdownStartedAt = useRef<number | null>(null)
+  const inputPulseSequence = useRef(0)
 
   const beginCountdown = useCallback(() => {
     controllerRef.current = null
@@ -170,6 +172,8 @@ function App() {
   const submitLane = useCallback((lane: Lane, eventTimestampMs: number) => {
     const controller = controllerRef.current
     if (controller === null) return
+    inputPulseSequence.current += 1
+    setInputPulse({ lane, id: inputPulseSequence.current })
     controller.submitInput(lane, normalizeEventTimestamp(eventTimestampMs, performance.timeOrigin))
     setControllerSnapshot(controller.getSnapshot())
   }, [])
@@ -271,6 +275,9 @@ function App() {
 
       {screen === 'ATTRACT' && (
         <section className="attract-screen" id="home" aria-labelledby="attract-title">
+          <div className="attract-arena" aria-hidden="true">
+            <ArenaScene challenge={PRODUCTION_CHALLENGE} mode="idle" />
+          </div>
           <div className="hero-copy">
             <p className="eyebrow">READ THE TELL. BEAT THE CHAMPION.</p>
             <h1 id="attract-title">Your seat<br /><span>is waiting.</span></h1>
@@ -367,7 +374,12 @@ function App() {
             <span>BEST <strong>{game.bestStreak}</strong></span>
             <span className="champion-target">CHAMPION TARGET <strong>{activeChampionSummary === null ? '—' : displayScore(activeChampionSummary.score)}</strong></span>
           </div>
-          <GameCanvas challenge={controllerSnapshot.challenge} snapshot={game} />
+          <ArenaScene
+            challenge={controllerSnapshot.challenge}
+            snapshot={game}
+            mode="play"
+            inputPulse={inputPulse}
+          />
           <p className="pad-instruction">COUNTER THE COMMITTED LANE</p>
           <div className="lane-pad-row">
             {(['LEFT', 'CENTRE', 'RIGHT'] as const).map((lane) => (
