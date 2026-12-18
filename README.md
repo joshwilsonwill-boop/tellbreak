@@ -4,6 +4,20 @@
 
 **Play it live:** [tellbreak-amber.vercel.app](https://tellbreak-amber.vercel.app)
 
+**Demo video:** [tellbreak-demo.mp4](docs/demo/tellbreak-demo.mp4), recorded from real gameplay.
+
+## Screenshots
+
+| Attract screen, seat open | Countdown |
+|---|---|
+| ![Attract screen, seat open](docs/screenshots/01-attract-seat-open.png) | ![Countdown](docs/screenshots/02-countdown.png) |
+| Gameplay, telegraph | Late run, pressure phase |
+| ![Gameplay, telegraph](docs/screenshots/03-gameplay-telegraph.png) | ![Late run, pressure phase](docs/screenshots/04-late-run.png) |
+| Initials entry | Results |
+| ![Initials entry](docs/screenshots/05-initials.png) | ![Results](docs/screenshots/06-results.png) |
+| Attract screen, champion replay | Portrait |
+| ![Attract screen, champion replay](docs/screenshots/07-attract-champion-replay.png) | ![Portrait](docs/screenshots/08-portrait.png) |
+
 Tellbreak is a 60-second, three-lane read-and-counter arcade game built for physical esports event booths. An opponent telegraphs an attack in one of three lanes. You counter it. In the final 10 seconds, the opponent starts lying: some telegraphs feint to one lane and commit to another. Read the commitment, not the preview, or you miss.
 
 Every player faces the exact same seeded challenge. That is the whole design. The current booth champion's run is recorded as a replay, validated by re-simulating it through the game engine, and played back on the attract screen for the next challenger to study. Beat the champion's score and the seat is yours. Tie or lose, and the champion defends.
